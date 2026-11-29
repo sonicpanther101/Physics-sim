@@ -52,8 +52,6 @@ std::function<float(std::vector<glm::vec2>)> makeBoundaryConstraint(float dist)
 
 void initialisePhysics(vector<Object> &objects)
 {
-    // TODO: collisions
-
     addSquare(objects, {-35,-25}, 50, 5);
     addSquare(objects, {25,-20}, 50, 5);
 
@@ -338,7 +336,7 @@ glm::vec2 findSurfaceNormal(glm::vec2* a, glm::vec2* b)
 void findClosestPoint(glm::vec2 &point, vector<Point> &points, int n, glm::vec2* closestPoint, glm::vec2* surfaceNormal)
 {
     glm::vec2 pointDiff, edgeDiff, p, dp;
-    double dot, length2, cosTheta=-1, minDistance=100000, distance;
+    double dot, length2, cosTheta=-1, minDistance=std::numeric_limits<double>::infinity(), distance;
     for (int i = 0, j = n - 1; i < n; j = i++) {
         pointDiff = point - points[i].pos;
         edgeDiff  = points[j].pos - points[i].pos;
@@ -366,19 +364,17 @@ bool findRayCrossPoint(Point &point, vector<Point> &points, int n, glm::vec2* en
 {
     glm::vec2* p1,* p2;
     float t,u;
-    glm::vec2 edgeDiff, projDiff;
-    float scalarProduct, dotProduct, bigDenominator;
+    float bigDenominator;
     for (uint i = 0, j = n - 1; i < n; j = i++) {
         p1 = &(points[i].pos);
         p2 = &(points[j].pos);
-        edgeDiff = glm::abs(*p1-*p2);
-        projDiff = glm::abs(point.pos - point.newPos);
-        scalarProduct = glm::length2(edgeDiff) * glm::length2(projDiff);
-        dotProduct = glm::pow(glm::dot(edgeDiff, projDiff), 2);
-        if (point.pos == point.newPos || scalarProduct - dotProduct < EPSILON) {
+        if (glm::length2(point.pos - point.newPos) < EPSILON) {
             continue;
         }
         bigDenominator = ((point.pos.x - point.newPos.x) * (p1->y - p2->y) - (point.pos.y - point.newPos.y) * (p1->x - p2->x));
+        if (abs(bigDenominator) < EPSILON) {
+            continue;
+        }
         t = ((point.pos.x - p1->x)          * (p1->y       - p2->y) - (point.pos.y - p1->y)          * (p1->x       - p2->x)) /
             bigDenominator;
         u =-((point.pos.x - point.newPos.x) * (point.pos.y - p1->y) - (point.pos.y - point.newPos.y) * (point.pos.x - p1->x)) /
@@ -399,6 +395,8 @@ bool findRayCrossPoint(Point &point, vector<Point> &points, int n, glm::vec2* en
 
 void generateCollisionConstraints(Point &point, uint index, vector<Point> &points, vector<Constraint> &constraints)
 {
+    static size_t checks, both = 0, one = 0;
+    checks++;
     // Quick precheck
     BoundingBox box = polygonBoundingBox(points);
     if (point.newPos.x < box.minX || point.newPos.x > box.maxX || point.newPos.y < box.minY || point.newPos.y > box.maxY)
@@ -417,12 +415,14 @@ void generateCollisionConstraints(Point &point, uint index, vector<Point> &point
     glm::vec2 surfaceNormal, entryPoint;
     if (!posInPolygon && !newPosInPolygon) {
         return;
-    } else if (posInPolygon && newPosInPolygon) { // static collision handling
-        findClosestPoint(point.newPos, points, n, &entryPoint, &surfaceNormal);
     } else if (!posInPolygon && newPosInPolygon) {// continuous collision handling
         if (findRayCrossPoint(point, points, n, &entryPoint, &surfaceNormal)) {
             return;
         }
+        one++;
+    } else if (posInPolygon && newPosInPolygon) { // static collision handling
+        findClosestPoint(point.newPos, points, n, &entryPoint, &surfaceNormal);
+        both++;
     } else {
         return;
     }
@@ -434,4 +434,12 @@ void generateCollisionConstraints(Point &point, uint index, vector<Point> &point
         false, 1
     );
 
+    if (checks % 5 == 0) {
+        cout << "Checks: " << checks << endl;
+        cout << "Both  : " << both   << endl;
+        cout << "One   : " << one    << endl;
+        cout << "|C|   : " << abs(constraints.back().pfunc({point.newPos})) << endl;
+        cout << "posInPolygon   : " << posInPolygon    << endl;
+        cout << "newPosInPolygon: " << newPosInPolygon << endl;
+    }
 }
