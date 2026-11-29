@@ -2,6 +2,8 @@
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_video.h>
+#include <cstddef>
+#include <cstdio>
 #include <iostream>
 #include <SDL3/SDL.h>
 #include <set>

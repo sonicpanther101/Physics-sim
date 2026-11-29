@@ -19,8 +19,8 @@ struct Point {
 };
 
 struct Constraint {
-    std::vector<size_t> indices;
-    size_t cardinality;
+    std::vector<uint> indices;
+    uint cardinality;
     std::function<float(std::vector<glm::vec2>)> pfunc;
     bool equality; // C_j(x_i_1, ..., x_i_n_j) = 0 as opposed to C_j() >= 0
     float stiffness; // in the range of [0,1]
