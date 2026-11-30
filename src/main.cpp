@@ -2,11 +2,8 @@
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_video.h>
-#include <cstddef>
-#include <cstdio>
 #include <iostream>
 #include <SDL3/SDL.h>
-#include <set>
 #include <vector>
 #include "physics.h"
 using namespace std;
@@ -41,17 +38,17 @@ int height = 600;
 int  initialiseRendering(SDLState &state);
 void framePacing(bool shouldInitialise = false);
 void cleanup(SDLState &state);
-void drawCircle(glm::vec2 center, float radius, SDL_Color colour, SDLState &state);
+void drawCircle(glm::vec2 center, float radius, SDL_Color colour, SDLState &state, int segments = 32);
 void setColour(SDL_Color colour, SDLState &state);
 void drawVertices(vector<Object> &objects, SDLState &state);
-void drawDistanceConstraints(vector<Object> &objects, SDLState &state);
+void drawDistanceConstraints(System &system, SDLState &state);
 void drawBoundingBoxes(vector<Object> &objects, SDLState &state);
 
 int main(int argc, char* argv[])
 {
     // physics init
-    vector<Object> objects;
-    initialisePhysics(objects);
+    System system;
+    initialisePhysics(system);
 
     SDLState state;
     if (initialiseRendering(state))
@@ -75,21 +72,21 @@ int main(int argc, char* argv[])
 
         // physics sim step
         if (frameCount % 2 == 0) {
-            step(objects);
+            step(system);
         }
         frameCount++;
 
         // perform drawing commands
-        setColour(CATPPUCCIN.base, state);
+        setColour(CATPPUCCIN.crust, state);
         SDL_RenderClear(state.renderer);
 
-        drawCircle(glm::vec2{0,0}, 100.0f, CATPPUCCIN.crust, state);
+        // drawCircle(glm::vec2{0,200}, 500.0f, CATPPUCCIN.crust, state, 64);
 
-        drawBoundingBoxes(objects, state);
+        drawBoundingBoxes(system.objects, state);
 
-        drawVertices(objects, state);
+        drawVertices(system.objects, state);
 
-        drawDistanceConstraints(objects, state);
+        drawDistanceConstraints(system, state);
 
         // swap buffers and present
         SDL_RenderPresent(state.renderer);
@@ -202,9 +199,8 @@ float screenY(float y)
     return (float) height/2 - y;
 }
 
-void drawCircle(glm::vec2 center, float radius, SDL_Color colour, SDLState &state)
+void drawCircle(glm::vec2 center, float radius, SDL_Color colour, SDLState &state, int segments)
 {
-    constexpr int   segments = 32;                       // bump for larger radii
     constexpr float twoPi    = 2*SDL_PI_D;
     const SDL_FPoint screenCentre = screenPosition(center);
 
@@ -251,17 +247,17 @@ void drawVertices(vector<Object> &objects, SDLState &state)
     }
 }
 
-void drawDistanceConstraints(vector<Object> &objects, SDLState &state)
+void drawDistanceConstraints(System &system, SDLState &state)
 {
     setColour(CATPPUCCIN.red, state);
-    for (Object &object : objects) {
-        for (Constraint &constraint : object.constraints) {
-            if (constraint.cardinality == 2)
-                SDL_RenderLine(state.renderer,
-                    screenX(object.points[constraint.indices[0]].pos.x),
-                    screenY(object.points[constraint.indices[0]].pos.y),
-                    screenX(object.points[constraint.indices[1]].pos.x),
-                    screenY(object.points[constraint.indices[1]].pos.y));
+    for (Constraint &constraint : system.constraints) {
+        if (constraint.cardinality == 2) {
+            SDL_RenderLine(state.renderer,
+                screenX(system.objects[constraint.indices[0].object].points[constraint.indices[0].vertex].pos.x),
+                screenY(system.objects[constraint.indices[0].object].points[constraint.indices[0].vertex].pos.y),
+                screenX(system.objects[constraint.indices[1].object].points[constraint.indices[1].vertex].pos.x),
+                screenY(system.objects[constraint.indices[1].object].points[constraint.indices[1].vertex].pos.y)
+            );
         }
     }
 }
@@ -269,9 +265,9 @@ void drawDistanceConstraints(vector<Object> &objects, SDLState &state)
 void drawBoundingBoxes(vector<Object> &objects, SDLState &state)
 {
     const SDL_FColor boundingBoxColour = {
-        CATPPUCCIN.yellow.r / 255.0f,
-        CATPPUCCIN.yellow.g / 255.0f,
-        CATPPUCCIN.yellow.b / 255.0f,
+        CATPPUCCIN.base.r / 255.0f,
+        CATPPUCCIN.base.g / 255.0f,
+        CATPPUCCIN.base.b / 255.0f,
         1.0f
     };
     for (Object &object : objects) {

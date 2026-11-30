@@ -5,21 +5,22 @@
 #include <SDL3/SDL.h>
 #include <glm/glm.hpp>
 
-#define dT (float) 1/60
-#define solverIterations 3
-#define k_damping (float) 0.1
-#define EPSILON 1e-4
-
 struct Point {
     float mass;
     float invMass;
     glm::vec2 pos;
     glm::vec2 newPos;
     glm::vec2 vel;
+    bool isStatic;
+};
+
+struct Index {
+    uint object;
+    uint vertex;
 };
 
 struct Constraint {
-    std::vector<uint> indices;
+    std::vector<Index> indices;
     uint cardinality;
     std::function<float(std::vector<glm::vec2>)> pfunc;
     bool equality; // C_j(x_i_1, ..., x_i_n_j) = 0 as opposed to C_j() >= 0
@@ -28,6 +29,10 @@ struct Constraint {
 
 struct Object {
     std::vector<Point> points;
+};
+
+struct System {
+    std::vector<Object> objects;
     std::vector<Constraint> constraints;
 };
 
@@ -38,6 +43,6 @@ struct BoundingBox {
     float maxY;
 };
 
-void initialisePhysics(std::vector<Object> &objects);
-void step(std::vector<Object> &objects);
+void initialisePhysics(System &system);
+void step(System &system);
 BoundingBox polygonBoundingBox(std::vector<Point> &points);
