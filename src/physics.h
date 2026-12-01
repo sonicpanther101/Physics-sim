@@ -28,6 +28,7 @@ struct Constraint {
 
 struct Object {
     std::vector<Point> points;
+    uint boundaryCount = 0; // 0 == all points form the boundary (default)
 };
 
 struct System {

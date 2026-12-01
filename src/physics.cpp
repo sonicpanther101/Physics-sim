@@ -19,7 +19,7 @@
 #include <glm/gtx/norm.hpp>
 
 #define dT (1.0f/60.0f)
-#define solverIterations 3
+#define solverIterations 20
 #define k_damping 0.1f
 #define EPSILON 1e-4
 #define RESTITUTION 0.3
@@ -29,12 +29,12 @@ using namespace std;
 
 glm::vec2 f_ext(Point &point);
 void dampVelocities(vector<Point> &points);
-void generateCollisionConstraints(Point &point, Index index, vector<Point> &points, uint objectIndex,
+void generateCollisionConstraints(Point &point, Index index, Object &object, uint objectIndex,
         vector<Constraint> &constraints, vector<pair<glm::vec2, Index>> &collisionSurfaceNormals);
 void projectConstraints(vector<Constraint> &constraints, vector<Object> &objects);
 void velocityUpdate(vector<Object> &objects, vector<pair<glm::vec2, Index>> &collisionSurfaceNormals);
 
-void addObject(vector<Object> &objects, vector<Point> &points);
+void addObject(vector<Object> &objects, vector<Point> &points, uint boundaryCount = 0);
 void addPoint(vector<Point> &points, glm::vec2 pos, glm::vec2 vel = {0,0}, float mass = 1, float invMass = 1);
 void addConstraint(vector<Constraint> &constraints, vector<Index> indices, uint cardinality,
         function<float(vector<glm::vec2>)> pfunc, bool equality = true, float stiffness = 1);
@@ -44,6 +44,8 @@ void addDistanceConstraint(vector<Constraint> &constraints, vector<Object> &obje
         vector<Index> indices, float stiffness = 1);
 void addKn(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 pos, float radius = 25, uint degree = 4,
         float mass = 1, float invMass = 1, float initialRotation = 0, glm::vec2 vel = {0,0}, float stiffness = 1);
+void addCloth(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2  size = {200, 200},
+        glm::vec2 pos = {0,0}, int seperation = 5);
 
 std::function<float(std::vector<glm::vec2>)> makeDistanceConstraint(float dist)
 {
@@ -71,48 +73,17 @@ void initialisePhysics(System &system)
     // addSquare(system.objects, system.constraints, {-45,-25}, 50, 5);
     // addSquare(system.objects, system.constraints, { 25,-20}, 70, 9);
 
-    vector<Point> points = {};
-    glm::vec2 size = {200, 200};
-    glm::vec2 pos = {0,0};
-    int seperation = 5;
-    for (int i = -size.x/2 + pos.x; i < size.x/2 + pos.x; i+=seperation) {
-        for (int j = -size.y/2 + pos.y; j < size.y/2 + pos.y; j+=seperation) {
-            if ((i == -size.x/2 + pos.x || i == size.x/2 + pos.x - seperation) && j == size.y/2 + pos.y - seperation) {
-                addPoint(points, {i, j}, {0,0}, 1, 0);
-            } else {
-                addPoint(points, {i, j});
-            }
-        }
-    }
-    uint objectIndex = system.objects.size();
-    addObject(system.objects, points);
-    glm::ivec2 pointsPerDimension = size / (float) seperation;
-    for (int i = 0; i < pointsPerDimension.x; i++) {
-        for (int j = 0; j < pointsPerDimension.y; j++) {
-            uint centreIndex = j*pointsPerDimension.x + i;
-            if (i < pointsPerDimension.x - 1)
-                addDistanceConstraint(system.constraints, system.objects, {{.object = objectIndex, .vertex = centreIndex},
-                        {.object = objectIndex, .vertex = centreIndex + 1}});
-            if (i > 0)
-                addDistanceConstraint(system.constraints, system.objects, {{.object = objectIndex, .vertex = centreIndex},
-                        {.object = objectIndex, .vertex = centreIndex - 1}});
-            if (j < pointsPerDimension.y - 1)
-                addDistanceConstraint(system.constraints, system.objects, {{.object = objectIndex, .vertex = centreIndex},
-                        {.object = objectIndex, .vertex = centreIndex + pointsPerDimension.x}});
-            if (j > 0)
-                addDistanceConstraint(system.constraints, system.objects, {{.object = objectIndex, .vertex = centreIndex},
-                        {.object = objectIndex, .vertex = centreIndex - pointsPerDimension.x}});
-        }
-    }
+    addCloth(system.objects, system.constraints, {200,200}, {0,0}, 10);
+    addCloth(system.objects, system.constraints, {100,100}, {0,151});
 
-    addKn(system.objects, system.constraints, {50,150}, 25, 6, 10);
-    addKn(system.objects, system.constraints, {-50,180}, 25, 16, 1);
+    addKn(system.objects, system.constraints, {200,150}, 25, 9, 1000, 1.0f/1000, 0, {-200, -50});
+    addKn(system.objects, system.constraints, {-200,-200}, 25, 16, 1000, 1.0f/1000, 0, {100, 200});
 
     // wall boundaries
-    addSquare(system.objects, system.constraints, {0,-700}, 800, 1, 0);
-    addSquare(system.objects, system.constraints, {0,700}, 800, 1, 0);
-    addSquare(system.objects, system.constraints, {-700,0}, 600, 1, 0);
-    addSquare(system.objects, system.constraints, {700,0}, 600, 1, 0);
+    addSquare(system.objects, system.constraints, {0,-700}, 800, 1e10, 0);
+    addSquare(system.objects, system.constraints, {0,700}, 800, 1e10, 0);
+    addSquare(system.objects, system.constraints, {-700,0}, 600, 1e10, 0);
+    addSquare(system.objects, system.constraints, {700,0}, 600, 1e10, 0);
 
     // circle boundary
     Constraint constraint;
@@ -175,7 +146,7 @@ void step(System &system)
                 generateCollisionConstraints(
                     (*points)[j],
                     {.object = i, .vertex = j},
-                    objectCompared.points,
+                    objectCompared,
                     k,
                     system.constraints,
                     collisionSurfaceNormals
@@ -202,7 +173,7 @@ void step(System &system)
 
 glm::vec2 f_ext(Point &point)
 {
-    return glm::vec2{0,-10} * point.mass; // gravity
+    return glm::vec2{0,-100} * point.mass; // gravity
 }
 
 void dampVelocities(vector<Point> &points)
@@ -387,10 +358,11 @@ void addDistanceConstraint(vector<Constraint> &constraints, vector<Object> &obje
     });
 }
 
-void addObject(vector<Object> &objects, vector<Point> &points)
+void addObject(vector<Object> &objects, vector<Point> &points, uint boundaryCount)
 {
     objects.push_back({
         .points = points,
+        .boundaryCount = boundaryCount
     });
 }
 
@@ -425,6 +397,57 @@ void addKn(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 p
             );
         }
     }
+}
+
+void addCloth(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2  size, glm::vec2 pos, int seperation)
+{
+    vector<Point> points = {};
+    glm::ivec2 pointsPerDimension = size / (float) seperation;
+    int nx = pointsPerDimension.x, ny = pointsPerDimension.y;
+    vector<vector<uint>> gridToIndex(nx, vector<uint>(ny, -1)); // clever casting 2d list onto 1d list
+
+    function<void(int, int)> addGridPoint = [&](int i, int j) {
+        float x = -size.x/2 + pos.x + i*seperation;
+        float y = -size.y/2 + pos.y + j*seperation;
+        gridToIndex[i][j] = (int)points.size();
+        // pin top 2 corners
+        bool pinned = (i == 0 || i == nx - 1) && (j == ny - 1);
+        if (pinned) {
+            addPoint(points, {x, y}, {0,0}, 1, 0);
+        } else {
+            addPoint(points, {x, y});
+        }
+    };
+
+    for (int i = 0; i <  nx; i++)      addGridPoint(i,     ny - 1); // top
+    for (int j = ny - 2; j >= 0; j--)  addGridPoint(nx - 1, j    ); // right
+    for (int i = nx - 2; i >= 0; i--)  addGridPoint(i,      0    ); // bottom
+    for (int j = 1; j <= ny - 2; j++)  addGridPoint(0,      j    ); // left
+
+    uint boundaryCount = points.size();
+
+    // interior points
+    for (int i = 1; i < nx - 1; i++)
+        for (int j = 1; j < ny - 1; j++)
+            addGridPoint(i, j);
+
+    uint objectIndex = objects.size();
+    addObject(objects, points, boundaryCount);
+    for (int i = 0; i < nx; i++) {
+        for (int j = 0; j < ny; j++) {
+            uint centreIndex = gridToIndex[i][j];
+            if (i < pointsPerDimension.x - 1)
+                addDistanceConstraint(constraints, objects, {{.object = objectIndex, .vertex = centreIndex},
+                        {.object = objectIndex, .vertex = gridToIndex[i+1][j]}}, 0.9);
+            if (j < pointsPerDimension.y - 1)
+                addDistanceConstraint(constraints, objects, {{.object = objectIndex, .vertex = centreIndex},
+                        {.object = objectIndex, .vertex = gridToIndex[i][j+1]}}, 0.9);
+            if (i < pointsPerDimension.x - 1 && j < pointsPerDimension.y - 1)
+                addDistanceConstraint(constraints, objects, {{.object = objectIndex, .vertex = centreIndex},
+                        {.object = objectIndex, .vertex = gridToIndex[i+1][j+1]}}, 0.9);
+        }
+    }
+
 }
 
 BoundingBox polygonBoundingBox(vector<Point> &points)
@@ -500,9 +523,14 @@ bool findRayCrossPoint(Point &point, glm::vec2 p1, glm::vec2 p2, float &tVal, fl
     return true;
 }
 
-void generateCollisionConstraints(Point &point, Index index, vector<Point> &points, uint objectIndex,
+uint getBoundaryCount(Object &object) {
+    return object.boundaryCount == 0 ? object.points.size() : object.boundaryCount;
+}
+
+void generateCollisionConstraints(Point &point, Index index, Object &object, uint objectIndex,
         vector<Constraint> &constraints, vector<pair<glm::vec2, Index>> &collisionSurfaceNormals)
 {
+    vector<Point> &points = object.points;
     // Quick precheck
     BoundingBox box = polygonBoundingBox(points);
     if (point.newPos.x < box.minX || point.newPos.x > box.maxX || point.newPos.y < box.minY || point.newPos.y > box.maxY)
@@ -510,7 +538,7 @@ void generateCollisionConstraints(Point &point, Index index, vector<Point> &poin
 
     // Check if either pos is in the polygon
     bool posInPolygon, newPosInPolygon;
-    int n = points.size();
+    int n = object.boundaryCount;
     posInPolygon    = pointInPolygon(point.pos, points, n);
     newPosInPolygon = pointInPolygon(point.newPos, points, n);
 
