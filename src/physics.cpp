@@ -29,22 +29,21 @@ using namespace std;
 
 glm::vec2 f_ext(Point &point);
 void dampVelocities(vector<Point> &points);
-void generateCollisionConstraintsStatic(Point &point, Index index, vector<Point> &points,
-        vector<Constraint> &constraints, vector<pair<glm::vec2, Index>> &collisionSurfaceNormals);
-void generateCollisionConstraintsDynamic(Point &point, Index index, vector<Point> &points, uint objectIndex,
+void generateCollisionConstraints(Point &point, Index index, vector<Point> &points, uint objectIndex,
         vector<Constraint> &constraints, vector<pair<glm::vec2, Index>> &collisionSurfaceNormals);
 void projectConstraints(vector<Constraint> &constraints, vector<Object> &objects);
 void velocityUpdate(vector<Object> &objects, vector<pair<glm::vec2, Index>> &collisionSurfaceNormals);
 
-void addPoint(vector<Point> &points, glm::vec2 pos, glm::vec2 vel = {0,0}, float mass = 1, bool isStatic = false, float invMass = 1);
+void addObject(vector<Object> &objects, vector<Point> &points);
+void addPoint(vector<Point> &points, glm::vec2 pos, glm::vec2 vel = {0,0}, float mass = 1, float invMass = 1);
 void addConstraint(vector<Constraint> &constraints, vector<Index> indices, uint cardinality,
         function<float(vector<glm::vec2>)> pfunc, bool equality = true, float stiffness = 1);
-void addSquare(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 pos, float length = 50, float mass = 1,
-        bool isStatic = false, glm::vec2 vel = {0,0}, float stiffness = 1);
+void addSquare(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 pos, float length = 50,
+        float mass = 1, float invMass = 1, glm::vec2 vel = {0,0}, float stiffness = 1);
 void addDistanceConstraint(vector<Constraint> &constraints, vector<Object> &objects,
         vector<Index> indices, float stiffness = 1);
-void addKn(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 pos, float radius = 25,
-        uint degree = 4, float mass = 1, bool isStatic = false, float initialRotation = 0, glm::vec2 vel = {0,0}, float stiffness = 1);
+void addKn(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 pos, float radius = 25, uint degree = 4,
+        float mass = 1, float invMass = 1, float initialRotation = 0, glm::vec2 vel = {0,0}, float stiffness = 1);
 
 std::function<float(std::vector<glm::vec2>)> makeDistanceConstraint(float dist)
 {
@@ -67,18 +66,53 @@ std::function<float(std::vector<glm::vec2>)> makeBoundaryConstraint(float dist)
 
 void initialisePhysics(System &system)
 {
-    addSquare(system.objects, system.constraints, {-35,45}, 50, 2);
-    addSquare(system.objects, system.constraints, { 25,70}, 60, 5);
-    addSquare(system.objects, system.constraints, {-35,-25}, 50, 5);
-    addSquare(system.objects, system.constraints, { 25,-20}, 70, 9);
+    // addSquare(system.objects, system.constraints, {-35,45}, 50, 2, 0);
+    // addSquare(system.objects, system.constraints, { 25,70}, 60, 5);
+    // addSquare(system.objects, system.constraints, {-45,-25}, 50, 5);
+    // addSquare(system.objects, system.constraints, { 25,-20}, 70, 9);
 
-    addKn(system.objects, system.constraints, {400,-50}, 25, 6, 10);
-    addKn(system.objects, system.constraints, {-400,-50}, 25, 16, 1);
+    vector<Point> points = {};
+    glm::vec2 size = {200, 200};
+    glm::vec2 pos = {0,0};
+    int seperation = 5;
+    for (int i = -size.x/2 + pos.x; i < size.x/2 + pos.x; i+=seperation) {
+        for (int j = -size.y/2 + pos.y; j < size.y/2 + pos.y; j+=seperation) {
+            if ((i == -size.x/2 + pos.x || i == size.x/2 + pos.x - seperation) && j == size.y/2 + pos.y - seperation) {
+                addPoint(points, {i, j}, {0,0}, 1, 0);
+            } else {
+                addPoint(points, {i, j});
+            }
+        }
+    }
+    uint objectIndex = system.objects.size();
+    addObject(system.objects, points);
+    glm::ivec2 pointsPerDimension = size / (float) seperation;
+    for (int i = 0; i < pointsPerDimension.x; i++) {
+        for (int j = 0; j < pointsPerDimension.y; j++) {
+            uint centreIndex = j*pointsPerDimension.x + i;
+            if (i < pointsPerDimension.x - 1)
+                addDistanceConstraint(system.constraints, system.objects, {{.object = objectIndex, .vertex = centreIndex},
+                        {.object = objectIndex, .vertex = centreIndex + 1}});
+            if (i > 0)
+                addDistanceConstraint(system.constraints, system.objects, {{.object = objectIndex, .vertex = centreIndex},
+                        {.object = objectIndex, .vertex = centreIndex - 1}});
+            if (j < pointsPerDimension.y - 1)
+                addDistanceConstraint(system.constraints, system.objects, {{.object = objectIndex, .vertex = centreIndex},
+                        {.object = objectIndex, .vertex = centreIndex + pointsPerDimension.x}});
+            if (j > 0)
+                addDistanceConstraint(system.constraints, system.objects, {{.object = objectIndex, .vertex = centreIndex},
+                        {.object = objectIndex, .vertex = centreIndex - pointsPerDimension.x}});
+        }
+    }
 
-    addSquare(system.objects, system.constraints, {0,-700}, 800, 1, true);
-    addSquare(system.objects, system.constraints, {0,700}, 800, 1, true);
-    addSquare(system.objects, system.constraints, {-700,0}, 600, 1, true);
-    addSquare(system.objects, system.constraints, {700,0}, 600, 1, true);
+    addKn(system.objects, system.constraints, {50,150}, 25, 6, 10);
+    addKn(system.objects, system.constraints, {-50,180}, 25, 16, 1);
+
+    // wall boundaries
+    addSquare(system.objects, system.constraints, {0,-700}, 800, 1, 0);
+    addSquare(system.objects, system.constraints, {0,700}, 800, 1, 0);
+    addSquare(system.objects, system.constraints, {-700,0}, 600, 1, 0);
+    addSquare(system.objects, system.constraints, {700,0}, 600, 1, 0);
 
     // circle boundary
     Constraint constraint;
@@ -95,6 +129,14 @@ void initialisePhysics(System &system)
             // system.constraints.push_back(constraint);
         }
     }
+
+    int numPoints = 0;
+    for (Object &object : system.objects) {
+        numPoints += object.points.size();
+    }
+    cout << "Num Objects:     " << system.objects.size() << endl;
+    cout << "Num Points:      " << numPoints << endl;
+    cout << "Num Constraints: " << system.constraints.size() << endl;
 }
 
 void step(System &system)
@@ -125,43 +167,12 @@ void step(System &system)
     for (uint i = 0; i < system.objects.size(); i++) {
         vector<Point>* points = &system.objects[i].points;
         for (uint j = 0; j < points->size(); j++) {
-            for (Object &objectCompared: system.objects) {
-                // check that the whole object is static before using static collision detection
-                bool allStatic = true;
-                for (Point &point : objectCompared.points) {
-                    if (!point.isStatic) {
-                        allStatic = false;
-                        break;
-                    }
-                }
-                if (!allStatic) {
-                    continue;
-                }
-                generateCollisionConstraintsStatic(
-                    (*points)[j],
-                    {.object = i, .vertex = j},
-                    objectCompared.points,
-                    system.constraints,
-                    collisionSurfaceNormals
-                );
-            }
             for (uint k = 0; k < system.objects.size(); k++) {
                 Object &objectCompared = system.objects[k];
                 if (i == k) { // skip itself
                     continue;
                 }
-                // check that the whole object isn't static before using static collision detection
-                bool allStatic = true;
-                for (Point &point : objectCompared.points) {
-                    if (!point.isStatic) {
-                        allStatic = false;
-                        break;
-                    }
-                }
-                if (allStatic) {
-                    continue;
-                }
-                generateCollisionConstraintsDynamic(
+                generateCollisionConstraints(
                     (*points)[j],
                     {.object = i, .vertex = j},
                     objectCompared.points,
@@ -181,9 +192,6 @@ void step(System &system)
 
     for (Object &object : system.objects) {
         for (Point &point : object.points) {
-            if (point.isStatic) {
-                continue;
-            }
             point.vel = (point.newPos - point.pos) / (dT);
             point.pos = point.newPos;
         }
@@ -203,6 +211,9 @@ void dampVelocities(vector<Point> &points)
     glm::vec2 massVelSum = {0,0};
     float massSum = 0;
     for (Point &point : points) {
+        if (point.invMass == 0) {
+            continue;
+        }
         massSum += point.mass;
         massPosSum += point.mass * point.pos;
         massVelSum += point.mass * point.vel;
@@ -214,6 +225,9 @@ void dampVelocities(vector<Point> &points)
     float angularMomentum = 0;
     float momentInertia = 0;
     for (Point &point : points) {
+        if (point.invMass == 0) {
+            continue;
+        }
         relative = point.pos - posCM;
         angularMomentum += glm::cross(relative, point.vel);
         momentInertia += glm::length2(relative);
@@ -228,6 +242,9 @@ void dampVelocities(vector<Point> &points)
     glm::vec2 dVel;
     glm::vec2 invRel;
     for (Point &point : points) {
+        if (point.invMass == 0) {
+            continue;
+        }
         relative = point.pos - posCM;
         invRel = {-relative.y, relative.x};
         dVel = velCM + angularVel * invRel - point.vel;
@@ -279,6 +296,9 @@ void projectConstraints(vector<Constraint> &constraints, vector<Object> &objects
             gradCs.push_back(gradientC(posArray, i, constraint));
             sumWeightedGradSq += point_i->invMass * glm::length2(gradCs[i]);
         }
+        if (!sumWeightedGradSq) { // skip objects with invMass = 0
+            continue;
+        }
         for (uint i = 0; i < constraint.cardinality; i++) {
             point_i = &objects[constraint.indices[i].object].points[constraint.indices[i].vertex];
             scalingFactor = C / sumWeightedGradSq;
@@ -288,7 +308,7 @@ void projectConstraints(vector<Constraint> &constraints, vector<Object> &objects
     }
 }
 
-void addPoint(vector<Point> &points, glm::vec2 pos, glm::vec2 vel, float mass, bool isStatic, float invMass)
+void addPoint(vector<Point> &points, glm::vec2 pos, glm::vec2 vel, float mass, float invMass)
 {
     if (mass != 1 && invMass == 1)
         invMass = 1/mass;
@@ -297,12 +317,12 @@ void addPoint(vector<Point> &points, glm::vec2 pos, glm::vec2 vel, float mass, b
         .invMass = invMass,
         .pos = pos,
         .vel = vel,
-        .isStatic = isStatic
     };
     points.push_back(point);
 }
 
-void addConstraint(vector<Constraint> &constraints, vector<Index> indices, uint cardinality, function<float(vector<glm::vec2>)> pfunc, bool equality, float stiffness)
+void addConstraint(vector<Constraint> &constraints, vector<Index> indices, uint cardinality,
+        function<float(vector<glm::vec2>)> pfunc, bool equality, float stiffness)
 {
     Constraint constraint = {
         .indices = indices,
@@ -314,14 +334,18 @@ void addConstraint(vector<Constraint> &constraints, vector<Index> indices, uint 
     constraints.push_back(constraint);
 }
 
-void addSquare(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 pos, float length, float mass,
-        bool isStatic, glm::vec2 vel, float stiffness)
+void addSquare(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 pos, float length,
+        float mass, float invMass, glm::vec2 vel, float stiffness)
 {
+    mass = mass/4;
+    if (invMass == 1) {
+        invMass = 1/mass;
+    }
     vector<Point> points = {};
-    addPoint(points, glm::vec2{ length/2, length/2} + pos, vel, mass/4, isStatic);
-    addPoint(points, glm::vec2{ length/2,-length/2} + pos, vel, mass/4, isStatic);
-    addPoint(points, glm::vec2{-length/2,-length/2} + pos, vel, mass/4, isStatic);
-    addPoint(points, glm::vec2{-length/2, length/2} + pos, vel, mass/4, isStatic);
+    addPoint(points, glm::vec2{ length/2, length/2} + pos, vel, mass, invMass);
+    addPoint(points, glm::vec2{ length/2,-length/2} + pos, vel, mass, invMass);
+    addPoint(points, glm::vec2{-length/2,-length/2} + pos, vel, mass, invMass);
+    addPoint(points, glm::vec2{-length/2, length/2} + pos, vel, mass, invMass);
 
     uint objectIndex = objects.size();
     for (uint i = 0; i < 4; i++) {
@@ -371,12 +395,16 @@ void addObject(vector<Object> &objects, vector<Point> &points)
 }
 
 void addKn(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 pos, float radius,
-        uint degree, float mass, bool isStatic, float initialRotation, glm::vec2 vel, float stiffness)
+        uint degree, float mass, float invMass, float initialRotation, glm::vec2 vel, float stiffness)
 {
     vector<Point> points = {};
+    mass = mass/degree;
+    if (invMass == 1) {
+        invMass = 1/mass;
+    }
     float angle = initialRotation;
     for (uint i = 0; i < degree; i++) {
-            addPoint(points, glm::vec2{radius*sinf(angle), radius*cosf(angle)} + pos, vel, mass/degree, isStatic);
+            addPoint(points, glm::vec2{radius*sinf(angle), radius*cosf(angle)} + pos, vel, mass, invMass);
             angle += 2*SDL_PI_F/degree;
     }
     uint objectIndex = objects.size();
@@ -431,9 +459,9 @@ bool pointInPolygon(glm::vec2 &point, vector<Point> &points, int n)
     return inside;
 }
 
-glm::vec2 findSurfaceNormal(glm::vec2* a, glm::vec2* b)
+glm::vec2 findSurfaceNormal(glm::vec2 &a, glm::vec2 &b)
 {
-    return glm::normalize(glm::vec2{ (b->y - a->y), -(b->x - a->x)}); // rotated 90 clockwise, for clockwise ordering of points
+    return glm::normalize(glm::vec2{ (b.y - a.y), -(b.x - a.x)}); // rotated 90 clockwise, for clockwise ordering of points
 }
 
 void closestPointOnEdge(glm::vec2 point, glm::vec2 a, glm::vec2 b, float &distance, glm::vec2 &closestPoint)
@@ -451,101 +479,28 @@ void closestPointOnEdge(glm::vec2 point, glm::vec2 a, glm::vec2 b, float &distan
     distance = glm::length2(point - closestPoint);
 }
 
-void findClosestPoint(glm::vec2 &point, vector<Point> &points, int n, glm::vec2* closestPoint, glm::vec2* surfaceNormal)
+bool findRayCrossPoint(Point &point, glm::vec2 p1, glm::vec2 p2, float &tVal, float &bigDenominator)
 {
-    glm::vec2 tempPoint;
-    float minDistance=std::numeric_limits<double>::infinity(), distance;
-    for (int i = 0, j = n - 1; i < n; j = i++) {
-        closestPointOnEdge(point, points[i].pos, points[j].pos, distance, tempPoint);
-        if (distance < minDistance) {
-            *closestPoint = tempPoint;
-            *surfaceNormal = findSurfaceNormal(&points[i].pos, &points[j].pos);
-            minDistance = distance;
-        }
-    }
-}
-
-bool findRayCrossPoint(Point &point, vector<Point> &points, int n, glm::vec2* entryPoint, glm::vec2* surfaceNormal)
-{
-    // TODO: change to be first edge that ray crosses, not first overlapping edge in clockwise order
-    // to do this, track lowest positive t value
-    glm::vec2* p1,* p2;
     float t,u;
-    float bigDenominator;
-    for (uint i = 0, j = n - 1; i < n; j = i++) {
-        p1 = &(points[i].pos);
-        p2 = &(points[j].pos);
-        if (glm::length2(point.pos - point.newPos) < EPSILON) {
-            continue;
-        }
-        bigDenominator = ((point.pos.x - point.newPos.x) * (p1->y - p2->y) - (point.pos.y - point.newPos.y) * (p1->x - p2->x));
-        if (abs(bigDenominator) < EPSILON) {
-            continue;
-        }
-        t = ((point.pos.x - p1->x)          * (p1->y       - p2->y) - (point.pos.y - p1->y)          * (p1->x       - p2->x)) /
-            bigDenominator;
-        u =-((point.pos.x - point.newPos.x) * (point.pos.y - p1->y) - (point.pos.y - point.newPos.y) * (point.pos.x - p1->x)) /
-            bigDenominator;
-        if (t <= 1 && t >= 0 && u <= 1 && u >= 0) {
-            *surfaceNormal = findSurfaceNormal(p1, p2);
-            *entryPoint = {
-                ((point.pos.x * point.newPos.y - point.pos.y * point.newPos.x) * (p1->x - p2->x) - (point.pos.x - point.newPos.x) * (p1->x * p2->y - p1->y * p2->x)) /
-                bigDenominator,
-                ((point.pos.x * point.newPos.y - point.pos.y * point.newPos.x) * (p1->y - p2->y) - (point.pos.y - point.newPos.y) * (p1->x * p2->y - p1->y * p2->x)) /
-                bigDenominator
-            };
-            return false;
-        }
+    if (glm::length2(point.pos - point.newPos) < EPSILON) {
+        return true;
+    }
+    bigDenominator = ((point.pos.x - point.newPos.x) * (p1.y - p2.y) - (point.pos.y - point.newPos.y) * (p1.x - p2.x));
+    if (abs(bigDenominator) < EPSILON) {
+        return true;
+    }
+    t = ((point.pos.x - p1.x)           * (p1.y       - p2.y)  - (point.pos.y - p1.y)           * (p1.x       - p2.x)) /
+        bigDenominator;
+    u =-((point.pos.x - point.newPos.x) * (point.pos.y - p1.y) - (point.pos.y - point.newPos.y) * (point.pos.x - p1.x)) /
+        bigDenominator;
+    if (t <= 1 && t >= 0 && u <= 1 && u >= 0) {
+        tVal = t;
+        return false;
     }
     return true;
 }
 
-void generateCollisionConstraintsStatic(Point &point, Index index, vector<Point> &points,
-        vector<Constraint> &constraints, vector<pair<glm::vec2, Index>> &collisionSurfaceNormals)
-{
-    static size_t checks, both = 0, one = 0;
-    checks++;
-    // Quick precheck
-    BoundingBox box = polygonBoundingBox(points);
-    if (point.newPos.x < box.minX || point.newPos.x > box.maxX || point.newPos.y < box.minY || point.newPos.y > box.maxY)
-        return;
-
-    // Ray-cast test
-    // points is an implicitly closed list of positions in clockwise order
-    // a ray is cast from point pos to newPos (symbolically. It actually checks if the new pos is inside the poly)
-
-    // Check if either pos is in the polygon
-    bool posInPolygon, newPosInPolygon;
-    int n = points.size();
-    posInPolygon    = pointInPolygon(point.pos, points, n);
-    newPosInPolygon = pointInPolygon(point.newPos, points, n);
-
-    glm::vec2 surfaceNormal, entryPoint;
-    if (!posInPolygon && !newPosInPolygon) {
-        return;
-    } else if (!posInPolygon && newPosInPolygon) {// continuous collision handling
-        if (findRayCrossPoint(point, points, n, &entryPoint, &surfaceNormal)) {
-            return;
-        }
-        one++;
-    } else if (posInPolygon && newPosInPolygon) { // static collision handling
-        findClosestPoint(point.newPos, points, n, &entryPoint, &surfaceNormal);
-        both++;
-    } else {
-        return;
-    }
-
-    addConstraint(constraints, {index}, 1,
-        [surfaceNormal, entryPoint](std::vector<glm::vec2> array) -> float {
-            return glm::dot(array[0] - entryPoint, surfaceNormal);
-        },
-        false, 1
-    );
-
-    collisionSurfaceNormals.push_back({surfaceNormal, index});
-}
-
-void generateCollisionConstraintsDynamic(Point &point, Index index, vector<Point> &points, uint objectIndex,
+void generateCollisionConstraints(Point &point, Index index, vector<Point> &points, uint objectIndex,
         vector<Constraint> &constraints, vector<pair<glm::vec2, Index>> &collisionSurfaceNormals)
 {
     // Quick precheck
@@ -564,32 +519,81 @@ void generateCollisionConstraintsDynamic(Point &point, Index index, vector<Point
     }
 
     int p1Index = -1, p2Index = -1;
-    float distance, minDistance = numeric_limits<float>::infinity();
-    glm::vec2 tempPoint;
+    float distance, minDistance = numeric_limits<float>::infinity(), minT = 2, t, bigDenominator;
+    glm::vec2 tempPoint, closestPoint;
+    Point* p1,* p2;
+    glm::vec2 surfaceNormal, entryPoint;
+    bool isDynamic, collisionIsDynamic = false, found = false;
     for (int i = 0, j = n - 1; i < n; j = i++) {
-        closestPointOnEdge(point.newPos, points[j].newPos, points[i].newPos, distance, tempPoint);
-        if (distance < minDistance) {
-            minDistance = distance;
-            p1Index = i;
-            p2Index = j;
+        p1 = &points[i];
+        p2 = &points[j];
+        if (p1->invMass == 0 && p2->invMass == 0 && !posInPolygon && newPosInPolygon) { // static edge, so static collision handling
+            t = 3;
+            if (findRayCrossPoint(point, p1->pos, p2->pos, t, bigDenominator)) { // continuous collision handling
+                continue; // skip edge if ray doesn't cross edge
+            }
+            if (t < minT && t != 3) {
+                collisionIsDynamic = false;
+                minT = t;
+                surfaceNormal = findSurfaceNormal(p1->pos, p2->pos);
+                entryPoint = {
+                    ((point.pos.x * point.newPos.y - point.pos.y * point.newPos.x) * (p1->pos.x - p2->pos.x) - (point.pos.x - point.newPos.x) * (p1->pos.x * p2->pos.y - p1->pos.y * p2->pos.x)) /
+                    bigDenominator,
+                    ((point.pos.x * point.newPos.y - point.pos.y * point.newPos.x) * (p1->pos.y - p2->pos.y) - (point.pos.y - point.newPos.y) * (p1->pos.x * p2->pos.y - p1->pos.y * p2->pos.x)) /
+                    bigDenominator
+                };
+                found = true;
+            }
+        } else {
+            if (p1->invMass == 0 && p2->invMass == 0 && posInPolygon && newPosInPolygon) {
+                isDynamic = false; // static collision handling
+            } else {
+                isDynamic = true; // dynamic object collision handling
+            }
+            closestPointOnEdge(point.newPos, p1->newPos, p2->newPos, distance, tempPoint);
+            if (distance < minDistance) {
+                collisionIsDynamic = isDynamic;
+                minDistance = distance;
+                closestPoint = tempPoint;
+                surfaceNormal = findSurfaceNormal(p1->pos, p2->pos);
+                p1Index = i;
+                p2Index = j;
+                found = true;
+            }
         }
     }
+    
+    if (!found) {
+        return;
+    }
 
-    addConstraint(constraints, {
-        index, {
-            .object = objectIndex,
-            .vertex = (uint) p1Index
-        }, {
-            .object = objectIndex,
-            .vertex = (uint) p2Index
-        }}, 3,
-        [](std::vector<glm::vec2> array) -> float {
-            return glm::cross(array[0] - array[1], array[2] - array[1]);
-        },
-        false, 1
-    );
+    if (collisionIsDynamic) {
+        addConstraint(constraints, {
+            index, {
+                .object = objectIndex,
+                .vertex = (uint) p1Index
+            }, {
+                .object = objectIndex,
+                .vertex = (uint) p2Index
+            }}, 3,
+            [](std::vector<glm::vec2> array) -> float {
+                return glm::cross(array[0] - array[1], array[2] - array[1]);
+            },
+            false, 1
+        );
+    } else {
+        if (!posInPolygon && newPosInPolygon) {
+            closestPoint = entryPoint;
+        }
+        addConstraint(constraints, {index}, 1,
+            [surfaceNormal, closestPoint](std::vector<glm::vec2> array) -> float {
+                return glm::dot(array[0] - closestPoint, surfaceNormal);
+            },
+            false, 1
+        );
+    }
 
-    collisionSurfaceNormals.push_back({findSurfaceNormal(&points[p1Index].pos, &points[p2Index].pos), index});
+    collisionSurfaceNormals.push_back({surfaceNormal, index});
 }
 
 void velocityUpdate(vector<Object> &objects, vector<pair<glm::vec2, Index>> &collisionSurfaceNormals)

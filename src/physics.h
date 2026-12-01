@@ -11,7 +11,6 @@ struct Point {
     glm::vec2 pos;
     glm::vec2 newPos;
     glm::vec2 vel;
-    bool isStatic;
 };
 
 struct Index {
