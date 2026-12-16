@@ -37,7 +37,7 @@ void velocityUpdate(vector<Object> &objects, vector<pair<glm::vec2, Index>> &col
 void addObject(vector<Object> &objects, vector<Point> &points, uint boundaryCount = 0);
 void addPoint(vector<Point> &points, glm::vec2 pos, glm::vec2 vel = {0,0}, float mass = 1.0f/690, float invMass = 1);
 void addConstraint(vector<Constraint> &constraints, vector<Index> indices, uint cardinality,
-        function<float(vector<glm::vec2>)> pfunc, bool equality = true, float stiffness = 1);
+        function<vector<float>(const vector<glm::vec2>&)> func, bool equality = true, float stiffness = 1);
 void addSquare(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 pos, float length = 50,
         float mass = 1, float invMass = 1, glm::vec2 vel = {0,0}, float stiffness = 1);
 void addDistanceConstraint(vector<Constraint> &constraints, vector<Object> &objects,
@@ -49,13 +49,11 @@ void addCloth(vector<Object> &objects, vector<Constraint> &constraints, glm::vec
 void addBalloon(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 pos, float radius = 25, uint degree = 4,
         float mass = 1, float invMass = 1, float initialRotation = 0, glm::vec2 vel = {0,0}, float stiffness = 1, float pressure = 1);
 
-function<float(vector<glm::vec2>)> makeBoundaryConstraint(float dist)
+function<pair<float, vector<glm::vec2>>(const vector<glm::vec2>&)> makeBoundaryConstraint(float dist)
 {
-    return [dist](vector<glm::vec2> array) -> float {
-        if (array.size() != 1) {
-            return 0.0f;
-        }
-        return dist - glm::length(array[0] - glm::vec2{0,200});
+    return [dist](const vector<glm::vec2>& array) -> pair<float, vector<glm::vec2>> {
+        float seperation = glm::length(array[0] - glm::vec2{0,200});
+        return {dist - seperation, {(glm::vec2{0,200} - array[0]) / seperation}};
     };
 }
 
@@ -87,7 +85,7 @@ void initialisePhysics(System &system)
                 .object = i,
                 .vertex = j
             }};
-            constraint.pfunc = makeBoundaryConstraint(500);
+            constraint.func = makeBoundaryConstraint(500);
             constraint.cardinality = 1;
             constraint.equality = false;
             // system.constraints.push_back(constraint);
@@ -216,26 +214,10 @@ void dampVelocities(vector<Point> &points)
     }
 }
 
-glm::vec2 gradientC(vector<glm::vec2> posArray, uint index, Constraint constraint)
-{
-    // del_p_j C(p_1,...,p_n) ≈ (C(p_1,...,p_k+ε,...,p_n) - C(p_1,...,p_n))/ε
-    vector<glm::vec2> posExtra = posArray;
-    static float eps = 1e-4f;
-    static glm::vec2 grad;
-    float C = constraint.pfunc(posArray);
-
-    posExtra[index].x += eps;
-    float CplusX = constraint.pfunc(posExtra);
-
-    posExtra[index] += glm::vec2{-eps, eps};
-    float CplusY = constraint.pfunc(posExtra);
-
-    return {(CplusX - C) / eps, (CplusY - C) / eps};
-}
-
 void projectConstraints(vector<Constraint> &constraints, vector<Object> &objects)
 {
     Point* point_i;
+    pair<float, vector<glm::vec2>> CValues;
     float C;
     float sumWeightedGradSq;
     vector<glm::vec2> posArray;
@@ -251,13 +233,15 @@ void projectConstraints(vector<Constraint> &constraints, vector<Object> &objects
             point_i = &objects[index.object].points[index.vertex];
             posArray.push_back(point_i->newPos);
         }
-        C = constraint.pfunc(posArray);
+        CValues = constraint.func(posArray);
+        C = CValues.first;
+        gradCs = CValues.second; // should have size == cardinality
+
         if (!constraint.equality && C >= 0) {
             continue;
         }
         for (uint i = 0; i < constraint.cardinality; i++) {
             point_i = &objects[constraint.indices[i].object].points[constraint.indices[i].vertex];
-            gradCs.push_back(gradientC(posArray, i, constraint));
             sumWeightedGradSq += point_i->invMass * glm::length2(gradCs[i]);
         }
         if (!sumWeightedGradSq) { // skip objects with invMass = 0
@@ -286,22 +270,28 @@ void addPoint(vector<Point> &points, glm::vec2 pos, glm::vec2 vel, float mass, f
 }
 
 void addConstraint(vector<Constraint> &constraints, vector<Index> indices, uint cardinality,
-        function<float(vector<glm::vec2>)> pfunc, bool equality, float stiffness)
+        function<pair<float, vector<glm::vec2>>(const vector<glm::vec2>&)> func,
+        bool equality, float stiffness)
 {
     Constraint constraint = {
         .indices = indices,
         .cardinality = cardinality,
-        .pfunc = pfunc,
+        .func = func,
         .equality = equality,
         .stiffness = stiffness
     };
     constraints.push_back(constraint);
 }
 
-function<float(vector<glm::vec2>)> makeDistanceConstraint(float dist)
+function<pair<float, vector<glm::vec2>>(const vector<glm::vec2>&)> makeDistanceConstraint(float dist)
 {
-    return [dist](vector<glm::vec2> array) -> float {
-        return glm::length(array[0] - array[1]) - dist;
+    return [dist](vector<glm::vec2> array) -> pair<float, vector<glm::vec2>> {
+        float seperation = glm::length(array[0] - array[1]);
+        if (seperation < EPSILON) {
+            return {0, {{0,0}, {0,0}}};
+        }
+        glm::vec2 n = (array[0] - array[1]) / seperation;
+        return {seperation - dist,{n, -n}};
     };
 }
 
@@ -350,7 +340,7 @@ void addDistanceConstraint(vector<Constraint> &constraints, vector<Object> &obje
     constraints.push_back({
         .indices = indices,
         .cardinality = 2,
-        .pfunc = makeDistanceConstraint(
+        .func = makeDistanceConstraint(
             glm::length(objects[indices[0].object].points[indices[0].vertex].pos - 
                         objects[indices[1].object].points[indices[1].vertex].pos)),
         .equality = true,
@@ -399,6 +389,11 @@ void addKn(vector<Object> &objects, vector<Constraint> &constraints, glm::vec2 p
     }
 }
 
+glm::vec2 perpish(glm::vec2 vec)
+{
+    return {-vec.y, vec.x};
+}
+
 void addBendConstraint(vector<Constraint> &constraints, vector<Object> &objects, vector<Index> indices, float stiffness)
 {
     glm::vec2 edge1 = objects[indices[1].object].points[indices[1].vertex].pos - objects[indices[0].object].points[indices[0].vertex].pos;
@@ -408,11 +403,13 @@ void addBendConstraint(vector<Constraint> &constraints, vector<Object> &objects,
     constraints.push_back({
         .indices = indices,
         .cardinality = 3,
-        .pfunc = [originalTheta, pi](vector<glm::vec2> array) -> float {
+        .func = [originalTheta, pi](vector<glm::vec2> array) -> pair<float, vector<glm::vec2>> {
             glm::vec2 edge1 = array[1] - array[0];
             glm::vec2 edge2 = array[2] - array[1];
             float theta = glm::atan(glm::cross(edge1, edge2), glm::dot(edge1, edge2));
-            return glm::mod(theta - originalTheta + pi, 2 * pi) - pi; // wrap angles to be within (-pi,pi]
+            glm::vec2 gradP1 = perpish(edge1) / glm::length2(edge1);
+            glm::vec2 gradP2 = perpish(edge2) / glm::length2(edge2);
+            return {glm::mod(theta - originalTheta + pi, 2 * pi) - pi, {gradP1, -gradP1 - gradP2, gradP2}}; // wrap angles to be within (-pi,pi]
         },
         .equality = true,
         .stiffness = stiffness
@@ -430,13 +427,16 @@ void addPressureConstraint(vector<Constraint> &constraints, vector<Object> &obje
     constraints.push_back({
         .indices = indices,
         .cardinality = (uint) indices.size(),
-        .pfunc = [originalArea, stiffness](vector<glm::vec2> array) -> float {
+        .func = [originalArea, stiffness](vector<glm::vec2> array) -> pair<float, vector<glm::vec2>> {
             float area = 0;
+            vector<glm::vec2> grads = {};
             for (uint i = 0, j = array.size() - 1; i < array.size(); j = i++) {
                 area += glm::cross(array[j], array[i]);
+                grads.push_back(-perpish(array[(i+1)%array.size()] - array[j]) / 2.0f);
             }
             area /= 2;
-            return area - stiffness * originalArea;
+
+            return {area - stiffness * originalArea, grads};
         },
         .equality = true,
         .stiffness = 1
@@ -540,6 +540,11 @@ void addCloth(vector<Object> &objects, vector<Constraint> &constraints, glm::vec
                         {.object = objectIndex, .vertex = centreIndex},
                         {.object = objectIndex, .vertex = gridToIndex[i][j+1]},
                         {.object = objectIndex, .vertex = gridToIndex[i][j+2]}}, 1.0);
+            if (i < pointsPerDimension.x - 1 && j < pointsPerDimension.y - 1)
+                addBendConstraint(constraints, objects, {
+                        {.object = objectIndex, .vertex = gridToIndex[i][j+1]},
+                        {.object = objectIndex, .vertex = centreIndex},
+                        {.object = objectIndex, .vertex = gridToIndex[i+1][j]}}, 1.0);
         }
     }
 
@@ -699,8 +704,9 @@ void generateCollisionConstraints(Point &point, Index index, Object &object, uin
                 .object = objectIndex,
                 .vertex = (uint) p2Index
             }}, 3,
-            [](vector<glm::vec2> array) -> float {
-                return glm::cross(array[0] - array[1], array[2] - array[1]);
+            [](vector<glm::vec2> array) -> pair<float, vector<glm::vec2>> {
+                glm::vec2 e = array[2] - array[1], u = array[0] - array[1];
+                return {glm::cross(u, e), {-perpish(e), perpish(e) - perpish(u), perpish(u)}};
             },
             false, 1
         );
@@ -709,8 +715,8 @@ void generateCollisionConstraints(Point &point, Index index, Object &object, uin
             closestPoint = entryPoint;
         }
         addConstraint(constraints, {index}, 1,
-            [surfaceNormal, closestPoint](vector<glm::vec2> array) -> float {
-                return glm::dot(array[0] - closestPoint, surfaceNormal);
+            [surfaceNormal, closestPoint](vector<glm::vec2> array) -> pair<float, vector<glm::vec2>> {
+                return {glm::dot(array[0] - closestPoint, surfaceNormal), {surfaceNormal}};
             },
             false, 1
         );

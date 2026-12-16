@@ -21,7 +21,7 @@ struct Index {
 struct Constraint {
     std::vector<Index> indices;
     uint cardinality;
-    std::function<float(std::vector<glm::vec2>)> pfunc;
+    std::function<std::pair<float,std::vector<glm::vec2>>(const std::vector<glm::vec2>&)> func;
     bool equality; // C_j(x_i_1, ..., x_i_n_j) = 0 as opposed to C_j() >= 0
     float stiffness; // in the range of [0,1]
 };
