@@ -2,6 +2,8 @@
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_video.h>
+#include <cstdlib>
+#include <glm/detail/qualifier.hpp>
 #include <iostream>
 #include <SDL3/SDL.h>
 #include <vector>
@@ -48,6 +50,7 @@ int main(int argc, char* argv[])
 {
     // physics init
     System system;
+    vector<glm::vec2> vertexClipCoords;
     initialisePhysics(system);
 
     SDLState state;
@@ -79,6 +82,16 @@ int main(int argc, char* argv[])
         // perform drawing commands
         setColour(CATPPUCCIN.crust, state);
         SDL_RenderClear(state.renderer);
+
+        // 3d attempt
+        glm::mat4 viewMatrix = glm::mat4(1.0f);
+        viewMatrix = glm::translate(viewMatrix, glm::vec3(0.0f, 0.0f, -3.0f)); 
+        glm::mat4 projectionMatrix = glm::perspective(glm::radians(45.0f), (float) width / (float) height, 0.1f, 1000.0f);
+        for (const Object &object : system.objects) {
+            for (const Point &point : object.points) {
+                vertexClipCoords.push_back(projectionMatrix * viewMatrix * glm::vec4(point.pos, 1.0f));
+            }
+        }
 
         // drawCircle(glm::vec2{0,200}, 500.0f, CATPPUCCIN.crust, state, 64);
 

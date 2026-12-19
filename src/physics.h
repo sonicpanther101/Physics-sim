@@ -4,13 +4,15 @@
 #include <vector>
 #include <SDL3/SDL.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 struct Point {
     float mass;
     float invMass;
-    glm::vec2 pos;
-    glm::vec2 newPos;
-    glm::vec2 vel;
+    glm::vec3 pos;
+    glm::vec3 newPos;
+    glm::vec3 vel;
 };
 
 struct Index {
@@ -21,7 +23,7 @@ struct Index {
 struct Constraint {
     std::vector<Index> indices;
     uint cardinality;
-    std::function<std::pair<float,std::vector<glm::vec2>>(const std::vector<glm::vec2>&)> func;
+    std::function<std::pair<float,std::vector<glm::vec3>>(const std::vector<glm::vec3>&)> func;
     bool equality; // C_j(x_i_1, ..., x_i_n_j) = 0 as opposed to C_j() >= 0
     float stiffness; // in the range of [0,1]
 };
